@@ -344,6 +344,7 @@ setInterval(function(){
 },20000);
 
 /* ---------- start ---------- */
+if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}}
 render();
 if(configured){
   rpc('public_classes').then(function(list){
