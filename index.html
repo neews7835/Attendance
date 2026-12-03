@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Best Future Attendance</title>
+<meta name="theme-color" content="#0B2E6B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BFS Attendance">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#F4F6F8; --surface:#FFFFFF; --fg:#14202B; --muted:#5A6774; --line:#DCE1E7;
+  --accent:#0B6E7A; --accent-fg:#FFFFFF;
+  --p:#1B7F4B; --a:#C03A2B; --l:#A86B10; --onc:#FFFFFF;
+  --font-body:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-head:'Space Grotesk','Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  color-scheme:dark;
+  --bg:#0E151B; --surface:#16202A; --fg:#E8EEF3; --muted:#93A1AE; --line:#26333F;
+  --accent:#3FB6C4; --accent-fg:#06222A; --p:#4CC38A; --a:#F0877A; --l:#E2B34F; --onc:#0B1217}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.45;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:calc(32px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding-top:16px;min-width:0}
+h1,h2,h3{font-family:var(--font-head);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:1.35rem} h2{font-size:1.1rem} h3{font-size:1rem}
+p{margin:0}
+.muted{color:var(--muted)} .small{font-size:.82rem}
+.logo{display:block;border-radius:50%;flex:none;object-fit:cover}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top .lead{display:flex;align-items:center;gap:12px;min-width:0}
+.top .who{min-width:0}
+.top .who .role{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.login-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.btn{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--fg);
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.btn:focus-visible,.sg:focus-visible,.tab:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn.wa{background:var(--p);color:var(--onc);border-color:var(--p)}
+.btn.danger{color:var(--a);border-color:var(--a)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:.85rem}
+.btn[disabled]{opacity:.5;cursor:default}
+.btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row.between{justify-content:space-between}
+.col{display:flex;flex-direction:column;gap:12px}
+label{display:flex;flex-direction:column;gap:6px;font-size:.82rem;font-weight:600;color:var(--muted)}
+input,select,textarea{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;width:100%;min-width:0}
+textarea{min-height:96px;resize:vertical}
+.err{color:var(--a);font-size:.85rem;font-weight:500}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px}
+.tab{font:inherit;font-weight:600;font-size:.88rem;min-height:40px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-fg)}
+.totals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tot{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center;min-width:0}
+.tot b{display:block;font-family:var(--font-head);font-size:1.4rem;font-variant-numeric:tabular-nums}
+.tot span{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.tot.p b{color:var(--p)} .tot.a b{color:var(--a)} .tot.l b{color:var(--l)}
+.chip{font-size:.72rem;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap;background:color-mix(in srgb,var(--muted) 16%,transparent);color:var(--muted)}
+.chip.done{background:color-mix(in srgb,var(--p) 18%,transparent);color:var(--p)}
+.chip.part{background:color-mix(in srgb,var(--l) 18%,transparent);color:var(--l)}
+.counts{display:flex;gap:14px;font-variant-numeric:tabular-nums;font-size:.9rem}
+.counts .p{color:var(--p)} .counts .a{color:var(--a)} .counts .l{color:var(--l)}
+.absent{font-size:.85rem;color:var(--muted)} .absent b{color:var(--a);font-weight:600}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.stu{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.stu .nm{font-weight:600;display:flex;gap:8px}
+.stu .nm i{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums;min-width:1.6em}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sg{font:inherit;font-weight:600;font-size:.88rem;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+.sg.p.on{background:var(--p);border-color:var(--p);color:var(--onc)}
+.sg.a.on{background:var(--a);border-color:var(--a);color:var(--onc)}
+.sg.l.on{background:var(--l);border-color:var(--l);color:var(--onc)}
+.progress{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.progress>div{height:100%;background:var(--accent)}
+.chev{transition:transform .15s}
+.open .chev{transform:rotate(180deg)}
+.cbtn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px}
+.cbtn:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
+.names{display:flex;flex-direction:column;gap:6px}
+.names .it{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);
+  padding:10px 16px;border-radius:99px;font-size:.88rem;font-weight:500;max-width:calc(100vw - 32px);z-index:20}
+.loading{text-align:center;padding:40px 0}
+.banner{background:color-mix(in srgb,var(--a) 12%,transparent);border:1px solid var(--a);border-radius:10px;padding:12px;font-size:.88rem}
+@media (prefers-reduced-motion:reduce){.chev{transition:none}}
+</style>
+</head>
+<body>
+<div id="app" aria-live="polite"></div>
+<script src="config.js"></script>
+<script>
+(function(){
+var SCHOOL='The Best Future School';
+var CFG=window.APP_CONFIG||{};
+var configured=CFG.SUPABASE_URL&&CFG.SUPABASE_KEY&&CFG.SUPABASE_KEY.indexOf('PASTE_')!==0;
+function p2(n){return String(n).padStart(2,'0')}
+function todayStr(){var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function fmtDate(s){try{return new Date(s+'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}catch(e){return s}}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(id){return document.getElementById(id)}
+function val(id){var e=$(id);return e?e.value.trim():''}
+var app=$('app');
+
+var U={view:'boot',tab:'today',date:todayStr(),cid:null,open:null,err:'',confirm:'',toast:'',busy:false,
+  pin:'',classes:[],data:null,t:null,syncing:false};
+
+/* ---------- server calls ---------- */
+function rpc(fn,args){
+  var h={'apikey':CFG.SUPABASE_KEY,'Content-Type':'application/json'};
+  if(CFG.SUPABASE_KEY.indexOf('eyJ')===0)h['Authorization']='Bearer '+CFG.SUPABASE_KEY;
+  return fetch(CFG.SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args||{})})
+    .then(function(r){return r.json().then(function(j){return {r:r,j:j}})})
+    .then(function(x){
+      if(!x.r.ok)return {ok:false,error:(x.j&&x.j.message)||'Server error.'};
+      return x.j;
+    })
+    .catch(function(){return {ok:false,error:'No internet connection. Please try again.'}});
+}
+function sess(set){try{if(set===null)sessionStorage.removeItem('bfs');else if(set)sessionStorage.setItem('bfs',JSON.stringify(set));else return JSON.parse(sessionStorage.getItem('bfs')||'null')}catch(e){return null}}
+
+/* ---------- helpers ---------- */
+function stats(c){
+  var m=c.marks||{},r={n:c.students.length,p:0,a:0,l:0,u:0,absent:[]};
+  c.students.forEach(function(s){var v=m[s.id];
+    if(v==='p')r.p++;else if(v==='a'){r.a++;r.absent.push(s.name)}else if(v==='l')r.l++;else r.u++});
+  r.status=r.n===0?'No students':(r.u===r.n?'Not marked':(r.u>0?'Partial':'Done'));
+  return r;
+}
+function classMsg(c,date){
+  var s=stats(c),t='Attendance Report - '+SCHOOL+'\nClass: '+c.name+'\nDate: '+fmtDate(date)+'\n';
+  if(c.teacher)t+='Teacher: '+c.teacher+'\n';
+  t+='Present: '+s.p+' | Absent: '+s.a+' | Leave: '+s.l;
+  if(s.u)t+=' | Not marked: '+s.u;
+  t+='\nAbsent students:';
+  if(!s.absent.length)t+=' None';
+  else s.absent.forEach(function(n,i){t+='\n'+(i+1)+'. '+n});
+  return t;
+}
+function schoolMsg(classes,date){
+  var P=0,A=0,L=0,t='Attendance Summary - '+SCHOOL+'\nDate: '+fmtDate(date)+'\n';
+  classes.forEach(function(c){var s=stats(c);if(!s.n)return;P+=s.p;A+=s.a;L+=s.l;
+    t+='\n'+c.name+': '+(s.status==='Not marked'?'not marked':('P '+s.p+' / A '+s.a+' / L '+s.l+(s.u?' / '+s.u+' unmarked':'')));
+    if(s.absent.length)t+='\n   Absent: '+s.absent.join(', ')});
+  return t+'\n\nTotal: Present '+P+', Absent '+A+', Leave '+L;
+}
+function waLink(t){return 'https://wa.me/?text='+encodeURIComponent(t)}
+function toast(){return U.toast?'<div class="toast" role="status">'+esc(U.toast)+'</div>':''}
+function say(m){U.toast=m;render();setTimeout(function(){if(U.toast===m){U.toast='';render()}},2600)}
+function clsById(id){return (U.data&&U.data.classes||[]).filter(function(c){return c.id===id})[0]}
+
+/* ---------- views ---------- */
+function top(role,sub){
+  return '<header class="top"><div class="lead"><img class="logo" src="icon-192.png" width="48" height="48" alt="School logo"><div class="who"><div class="role">'+role+'</div><h1>'+esc(SCHOOL)+'</h1>'+(sub?'<p class="muted small">'+sub+'</p>':'')+'</div></div>'+
+  '<button class="btn sm" data-act="logout">Log out</button></header>';
+}
+function vBoot(){return '<main class="wrap"><p class="loading muted">Loading...</p></main>'}
+function vSetup(){return '<main class="wrap"><header class="login-head"><img class="logo" src="icon-192.png" width="96" height="96" alt="School logo"><h1>'+esc(SCHOOL)+'</h1></header><div class="banner">The app is not connected to the database yet. Open <b>config.js</b> and paste the publishable key.</div></main>'}
+function vLogin(){
+  var opts=U.classes.map(function(c){return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>'}).join('');
+  return '<main class="wrap"><header class="login-head"><img class="logo" src="icon-192.png" width="112" height="112" alt="The Best Future School and College logo"><div><h1>'+esc(SCHOOL)+'</h1><p class="muted small">Bahara Kau, Islamabad · Attendance register</p></div></header>'+
+  '<section class="card"><h2>Teacher</h2><label for="tcls">Your class<select id="tcls">'+opts+'</select></label>'+
+  '<label for="tpin">Class PIN<input id="tpin" type="password" inputmode="numeric" autocomplete="off"></label>'+
+  '<button class="btn primary" data-act="loginTeacher"'+(U.busy?' disabled':'')+'>Mark attendance</button></section>'+
+  '<section class="card"><h2>Admin</h2><label for="apin">Admin PIN<input id="apin" type="password" inputmode="numeric" autocomplete="off"></label>'+
+  '<button class="btn" data-act="loginAdmin"'+(U.busy?' disabled':'')+'>Open admin</button></section>'+
+  (U.err?'<p class="err" role="alert">'+esc(U.err)+'</p>':'')+
+  '<p class="muted small">Teachers: ask the school admin for your class PIN.</p></main>'+toast();
+}
+function dateBox(){return '<label for="dt">Date<input id="dt" type="date" value="'+U.date+'"></label>'}
+
+function vToday(){
+  var cl=U.data.classes,P=0,A=0,L=0,done=0,withStu=0;
+  var cards=cl.map(function(c){
+    var s=stats(c);P+=s.p;A+=s.a;L+=s.l;
+    if(s.n){withStu++;if(s.status==='Done')done++}
+    var chipc=s.status==='Done'?'done':(s.status==='Partial'?'part':'');
+    return '<article class="card"><div class="row between"><div><h3>'+esc(c.name)+'</h3><p class="muted small">'+(c.teacher?esc(c.teacher):'Teacher not set')+'</p></div><span class="chip '+chipc+'">'+s.status+'</span></div>'+
+    (s.n?'<div class="counts"><span class="p">Present '+s.p+'</span><span class="a">Absent '+s.a+'</span><span class="l">Leave '+s.l+'</span></div>':'')+
+    (s.absent.length?'<p class="absent"><b>Absent:</b> '+s.absent.map(esc).join(', ')+'</p>':'')+
+    '<div class="row">'+(s.n&&s.status!=='Not marked'?'<a class="btn wa sm" target="_blank" rel="noopener" href="'+waLink(classMsg(c,U.date))+'">Share on WhatsApp</a>':'')+
+    (c.wa_group?'<a class="btn sm" target="_blank" rel="noopener" href="'+esc(c.wa_group)+'">Open group</a>':'')+'</div></article>';
+  }).join('');
+  return dateBox()+
+  '<div class="totals"><div class="tot p"><b>'+P+'</b><span>Present</span></div><div class="tot a"><b>'+A+'</b><span>Absent</span></div><div class="tot l"><b>'+L+'</b><span>Leave</span></div><div class="tot"><b>'+done+'/'+withStu+'</b><span>Classes</span></div></div>'+
+  '<div class="row"><a class="btn wa" style="flex:1" target="_blank" rel="noopener" href="'+waLink(schoolMsg(cl,U.date))+'">Share school summary on WhatsApp</a><button class="btn" data-act="refresh">Refresh</button></div>'+cards;
+}
+
+function vClasses(){
+  var out=U.data.classes.map(function(c){
+    var open=U.open===c.id,body='';
+    if(open){
+      body='<div class="col">'+
+      '<label for="t-'+c.id+'">Class teacher<input id="t-'+c.id+'" value="'+esc(c.teacher)+'" placeholder="Teacher name"></label>'+
+      '<label for="p-'+c.id+'">Class PIN, 4 to 8 digits ('+(c.pin_set?'set. Type a new one to change it':'not set yet')+')<input id="p-'+c.id+'" type="text" inputmode="numeric" autocomplete="off" placeholder="'+(c.pin_set?'Leave empty to keep the current PIN':'Choose a PIN for this class')+'"></label>'+
+      '<label for="g-'+c.id+'">WhatsApp group invite link<input id="g-'+c.id+'" value="'+esc(c.wa_group)+'" placeholder="https://chat.whatsapp.com/..." inputmode="url"></label>'+
+      '<button class="btn primary" data-act="saveClass" data-c="'+c.id+'">Save class details</button></div>'+
+      '<h3>Add students</h3><label for="ns-'+c.id+'">One name per line<textarea id="ns-'+c.id+'" placeholder="Ayesha Khan&#10;Bilal Ahmed"></textarea></label>'+
+      '<button class="btn" data-act="addStudents" data-c="'+c.id+'">Add to '+esc(c.name)+'</button>'+
+      '<h3>Students ('+c.students.length+')</h3>'+
+      (c.students.length?'<div class="names">'+c.students.map(function(s){
+        var ask=U.confirm==='del-'+s.id;
+        return '<div class="it"><span>'+esc(s.name)+'</span><button class="btn sm danger" data-act="delStudent" data-s="'+s.id+'">'+(ask?'Tap to confirm':'Remove')+'</button></div>'}).join('')+'</div>':'<p class="muted small">No students yet.</p>');
+    }
+    return '<article class="card'+(open?' open':'')+'"><button class="cbtn" data-act="openClass" data-c="'+c.id+'" aria-expanded="'+open+'"><span><b>'+esc(c.name)+'</b><br><span class="muted small">'+c.students.length+' students · '+(c.teacher?esc(c.teacher):'Teacher not set')+' · PIN '+(c.pin_set?'set':'not set')+'</span></span>'+
+    '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>'+body+'</article>';
+  }).join('');
+  return out+'<section class="card"><h3>Add another class</h3><label for="nc">Class name<input id="nc" placeholder="e.g. Class 11"></label><button class="btn" data-act="addClass">Add class</button></section>';
+}
+
+function vSettings(){
+  return '<section class="card"><h3>Change admin PIN</h3><label for="np">New PIN (4 to 8 digits)<input id="np" type="password" inputmode="numeric" autocomplete="off"></label><button class="btn primary" data-act="setPin">Save PIN</button></section>'+
+  '<section class="card"><h3>How teachers get in</h3><p class="muted small">Give each teacher this app\'s web address and the PIN of their own class. They only see their class. Whatever they mark appears under Today on this screen within moments.</p></section>';
+}
+
+function vAdmin(){
+  var tabs=[['today','Today'],['classes','Classes'],['settings','Settings']].map(function(t){
+    return '<button class="tab" role="tab" aria-selected="'+(U.tab===t[0])+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('');
+  var body=!U.data?'<p class="loading muted">Loading...</p>':(U.tab==='today'?vToday():U.tab==='classes'?vClasses():vSettings());
+  return '<main class="wrap">'+top('Admin','')+'<nav class="tabs" role="tablist">'+tabs+'</nav>'+body+'</main>'+toast();
+}
+
+function vTeacher(){
+  var t=U.t;
+  if(!t)return '<main class="wrap">'+top('Teacher','')+'<p class="loading muted">Loading...</p></main>'+toast();
+  var s=stats(t),m=t.marks||{},marked=s.n-s.u;
+  var rows=t.students.map(function(st,i){
+    var v=m[st.id];
+    function b(k,label){return '<button class="sg '+k+(v===k?' on':'')+'" aria-pressed="'+(v===k)+'" data-act="mark" data-s="'+st.id+'" data-v="'+k+'">'+label+'</button>'}
+    return '<li class="stu"><div class="nm"><i>'+(i+1)+'</i><span>'+esc(st.name)+'</span></div><div class="seg" role="group" aria-label="Attendance for '+esc(st.name)+'">'+b('p','Present')+b('a','Absent')+b('l','Leave')+'</div></li>';
+  }).join('');
+  return '<main class="wrap">'+top('Teacher',esc(t.name)+(t.teacher?' · '+esc(t.teacher):''))+dateBox()+
+  (s.n?'<div class="card"><div class="row between"><b>'+marked+' of '+s.n+' marked</b><span class="muted small">Sent to admin automatically</span></div><div class="progress"><div style="width:'+Math.round(marked/s.n*100)+'%"></div></div>'+
+    '<div class="counts"><span class="p">Present '+s.p+'</span><span class="a">Absent '+s.a+'</span><span class="l">Leave '+s.l+'</span></div>'+
+    '<button class="btn" data-act="allPresent">Mark all present</button></div><ul class="list">'+rows+'</ul>'
+   :'<div class="card"><p>No students in this class yet. Ask the admin to add them.</p></div>')+'</main>'+toast();
+}
+
+function render(){
+  var y=window.scrollY;
+  app.innerHTML=!configured?vSetup():U.view==='boot'?vBoot():U.view==='login'?vLogin():U.view==='admin'?vAdmin():vTeacher();
+  window.scrollTo(0,y);
+}
+
+/* ---------- data loading ---------- */
+function loadAdmin(quiet){
+  return rpc('admin_data',{p_pin:U.pin,p_day:U.date}).then(function(r){
+    if(r.ok){U.data=r;return true}
+    if(/PIN/.test(r.error||'')){doLogout(r.error);return false}
+    if(!quiet)say(r.error);return false;
+  });
+}
+function loadTeacher(quiet){
+  return rpc('teacher_data',{p_class:U.cid,p_pin:U.pin,p_day:U.date}).then(function(r){
+    if(r.ok){U.t=r;return true}
+    if(/PIN/.test(r.error||'')){doLogout(r.error);return false}
+    if(!quiet)say(r.error);return false;
+  });
+}
+function doLogout(msg){U.view='login';U.pin='';U.data=null;U.t=null;U.open=null;U.err=msg||'';sess(null);render()}
+
+/* ---------- actions ---------- */
+function act(a,d){
+  if(a!=='delStudent')U.confirm='';
+  switch(a){
+  case 'loginAdmin':
+    U.pin=val('apin');U.err='';U.busy=true;render();
+    rpc('admin_data',{p_pin:U.pin,p_day:U.date}).then(function(r){
+      U.busy=false;
+      if(r.ok){U.data=r;U.view='admin';U.tab='today';sess({role:'admin',pin:U.pin})}else{U.err=r.error;U.pin=''}
+      render()});
+    return;
+  case 'loginTeacher':
+    U.pin=val('tpin');U.cid=$('tcls').value;U.err='';U.busy=true;render();
+    rpc('teacher_data',{p_class:U.cid,p_pin:U.pin,p_day:U.date}).then(function(r){
+      U.busy=false;
+      if(r.ok){U.t=r;U.view='teacher';sess({role:'teacher',pin:U.pin,cid:U.cid})}else{U.err=r.error;U.pin=''}
+      render()});
+    return;
+  case 'logout':doLogout('');return;
+  case 'tab':U.tab=d.v;break;
+  case 'refresh':loadAdmin().then(render);return;
+  case 'openClass':U.open=U.open===d.c?null:d.c;break;
+  case 'mark':
+    var m=U.t.marks=U.t.marks||{},old=m[d.s],nv=(old===d.v)?'':d.v;
+    if(nv)m[d.s]=nv;else delete m[d.s];
+    render();
+    rpc('teacher_mark',{p_class:U.cid,p_pin:U.pin,p_day:U.date,p_student:d.s,p_status:nv}).then(function(r){
+      if(!r.ok){if(old)m[d.s]=old;else delete m[d.s];say(r.error||'Could not save. Try again.')}});
+    return;
+  case 'allPresent':
+    rpc('teacher_mark_all_present',{p_class:U.cid,p_pin:U.pin,p_day:U.date}).then(function(r){
+      if(!r.ok)return say(r.error);loadTeacher(true).then(render)});
+    return;
+  case 'saveClass':
+    var np=val('p-'+d.c);
+    rpc('admin_save_class',{p_pin:U.pin,p_class:d.c,p_teacher:val('t-'+d.c),p_group:val('g-'+d.c),p_new_pin:np}).then(function(r){
+      if(!r.ok)return say(r.error);loadAdmin(true).then(function(){say(np?'Saved. New class PIN is active.':'Class saved.')})});
+    return;
+  case 'addStudents':
+    var names=($('ns-'+d.c).value||'').split('\n').map(function(x){return x.trim()}).filter(Boolean);
+    if(!names.length)return say('Type at least one name.');
+    rpc('admin_add_students',{p_pin:U.pin,p_class:d.c,p_names:names}).then(function(r){
+      if(!r.ok)return say(r.error);
+      loadAdmin(true).then(function(){say(r.added?r.added+' student'+(r.added>1?'s':'')+' added.':'No new names to add.')})});
+    return;
+  case 'delStudent':
+    if(U.confirm!=='del-'+d.s){U.confirm='del-'+d.s;break}
+    U.confirm='';
+    rpc('admin_delete_student',{p_pin:U.pin,p_student:d.s}).then(function(r){
+      if(!r.ok)return say(r.error);loadAdmin(true).then(render)});
+    return;
+  case 'addClass':
+    rpc('admin_add_class',{p_pin:U.pin,p_name:val('nc')}).then(function(r){
+      if(!r.ok)return say(r.error);loadAdmin(true).then(function(){say('Class added.')})});
+    return;
+  case 'setPin':
+    var n=val('np');
+    rpc('admin_set_pin',{p_pin:U.pin,p_new:n}).then(function(r){
+      if(!r.ok)return say(r.error);U.pin=n;sess({role:'admin',pin:n});say('Admin PIN changed.')});
+    return;
+  }
+  render();
+}
+
+app.addEventListener('click',function(e){var t=e.target.closest('[data-act]');if(t&&!t.disabled)act(t.dataset.act,t.dataset)});
+app.addEventListener('change',function(e){
+  if(e.target.id!=='dt')return;
+  U.date=e.target.value||todayStr();
+  (U.view==='admin'?loadAdmin():loadTeacher()).then(render);
+});
+setInterval(function(){
+  if(document.hidden)return;
+  if(U.view==='admin'&&U.tab==='today'&&U.data)loadAdmin(true).then(render);
+},20000);
+
+/* ---------- start ---------- */
+render();
+if(configured){
+  rpc('public_classes').then(function(list){
+    U.classes=Array.isArray(list)?list:[];
+    if(!Array.isArray(list))U.err=(list&&list.error)||'Could not reach the school database.';
+    var s=sess();
+    if(s&&s.role==='admin'){U.pin=s.pin;U.view='admin';render();loadAdmin(true).then(function(ok){if(ok)render()});return}
+    if(s&&s.role==='teacher'){U.pin=s.pin;U.cid=s.cid;U.view='teacher';render();loadTeacher(true).then(function(ok){if(ok)render()});return}
+    U.view='login';render();
+  });
+}
+})();
+</script>
+</body>
+</html>
