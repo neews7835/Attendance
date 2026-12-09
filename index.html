@@ -128,6 +128,13 @@ function todayStr(){var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+
 function monthStr(){return todayStr().slice(0,7)}
 function fmtDate(s){try{return new Date(s+'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}catch(e){return s}}
 function monthLabel(m){try{return new Date(m+'-01T00:00:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})}catch(e){return m}}
+/* WhatsApp messages are written in Urdu; only the school name stays in English */
+var UR_DAYS=['اتوار','پیر','منگل','بدھ','جمعرات','جمعہ','ہفتہ'],UR_MON=['جنوری','فروری','مارچ','اپریل','مئی','جون','جولائی','اگست','ستمبر','اکتوبر','نومبر','دسمبر'];
+function urDate(s){try{var d=new Date(s+'T00:00:00');if(isNaN(d))return s;return UR_DAYS[d.getDay()]+'، '+d.getDate()+' '+UR_MON[d.getMonth()]+' '+d.getFullYear()}catch(e){return s}}
+function urMonth(m){var p=String(m).split('-');return p.length===2&&UR_MON[+p[1]-1]?UR_MON[+p[1]-1]+' '+p[0]:m}
+function urCls(n){n=String(n||'');var m=n.match(/^Class (\d+)$/);if(m)return 'کلاس '+m[1];return {'Play Group':'پلے گروپ','Nursery':'نرسری'}[n]||n}
+function rsU(n){return Number(n||0).toLocaleString('en-US')+' روپے'}
+function who(s){return (s.roll?s.roll+' - ':'')+s.name}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(id){return document.getElementById(id)}
 function val(id){var e=$(id);return e?e.value.trim():''}
@@ -186,30 +193,31 @@ function stats(c){
   return r;
 }
 function classMsg(c,date){
-  var s=stats(c),t='Attendance Report - '+SCHOOL+'\nClass: '+c.name+'\nDate: '+fmtDate(date)+'\n';
-  if(c.teacher)t+='Teacher: '+c.teacher+'\n';
-  t+='Present: '+s.p+' | Absent: '+s.a+' | Leave: '+s.l;
-  if(s.u)t+=' | Not marked: '+s.u;
-  t+='\nAbsent students:';
-  if(!s.absent.length)t+=' None';
-  else s.absent.forEach(function(n,i){t+='\n'+(i+1)+'. '+n});
+  var s=stats(c),t='حاضری رپورٹ - '+SCHOOL+'\nکلاس: '+urCls(c.name)+'\nتاریخ: '+urDate(date)+'\n';
+  if(c.teacher)t+='ٹیچر: '+c.teacher+'\n';
+  t+='حاضر: '+s.p+' | غیر حاضر: '+s.a+' | رخصت: '+s.l;
+  if(s.u)t+=' | نشان نہیں لگی: '+s.u;
+  t+='\nغیر حاضر طلبہ:';
+  if(!s.absentS.length)t+=' کوئی نہیں';
+  else s.absentS.forEach(function(st,i){t+='\n'+(i+1)+'. '+who(st)});
   return t;
 }
 function schoolMsg(classes,date){
-  var P=0,A=0,L=0,t='Attendance Summary - '+SCHOOL+'\nDate: '+fmtDate(date)+'\n';
+  var P=0,A=0,L=0,t='حاضری کا خلاصہ - '+SCHOOL+'\nتاریخ: '+urDate(date)+'\n';
   classes.forEach(function(c){var s=stats(c);if(!s.n)return;P+=s.p;A+=s.a;L+=s.l;
-    t+='\n'+c.name+': '+(s.status==='Not marked'?'not marked':('P '+s.p+' / A '+s.a+' / L '+s.l+(s.u?' / '+s.u+' unmarked':'')));
-    if(s.absent.length)t+='\n   Absent: '+s.absent.join(', ')});
-  return t+'\n\nTotal: Present '+P+', Absent '+A+', Leave '+L;
+    t+='\n'+urCls(c.name)+': '+(s.status==='Not marked'?'حاضری نہیں لگی':('حاضر '+s.p+' / غیر حاضر '+s.a+' / رخصت '+s.l+(s.u?' / نشان نہیں لگی '+s.u:'')));
+    if(s.absentS.length)t+='\n   غیر حاضر: '+s.absentS.map(who).join('، ')});
+  return t+'\n\nکل: حاضر '+P+'، غیر حاضر '+A+'، رخصت '+L;
 }
-function greet(s){return 'Assalam o Alaikum'+(s.parent_name?' '+s.parent_name:'')+'. '}
-function absMsg(s,c,date){return greet(s)+s.name+' ('+c.name+') was absent from '+SCHOOL+' on '+fmtDate(date)+'. Please let the school know the reason. Thank you.'}
+function greet(s){return 'السلام علیکم'+(s.parent_name?' '+s.parent_name:'')+'،\n'}
+function absMsg(s,c,date){return greet(s)+s.name+' ('+urCls(c.name)+') کی '+urDate(date)+' کو '+SCHOOL+' میں غیر حاضری لگی ہے۔ براہِ کرم غیر حاضری کی وجہ سے سکول کو آگاہ کریں۔ شکریہ۔'}
 function parseStudents(text){
   return text.split('\n').map(function(l){return l.trim()}).filter(Boolean).map(function(l){
-    var i=l.lastIndexOf(','),name=l,phone='';
-    if(i>0){var tail=l.slice(i+1).trim();if(/^[0-9+ -]{7,20}$/.test(tail)){name=l.slice(0,i).trim();phone=tail}}
-    return {name:name,phone:phone};
-  });
+    var parts=l.split(',').map(function(x){return x.trim()}).filter(function(x){return x!==''}),roll='',phone='';
+    if(parts.length>=2&&/^[0-9]{1,6}$/.test(parts[0]))roll=parts.shift();
+    if(parts.length>=2&&/^[0-9+ -]{7,20}$/.test(parts[parts.length-1]))phone=parts.pop();
+    return {roll:roll,name:parts.join(', '),phone:phone};
+  }).filter(function(r){return r.name});
 }
 function clsOpts(sel,first){
   return '<option value="">'+first+'</option>'+(U.data?U.data.classes:[]).map(function(c){return '<option value="'+c.id+'"'+(sel===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('');
@@ -286,7 +294,7 @@ function vClasses(){
       '<label for="g-'+c.id+'">WhatsApp group invite link<input id="g-'+c.id+'" value="'+esc(c.wa_group)+'" placeholder="https://chat.whatsapp.com/..." inputmode="url"></label>'+
       '<button class="btn primary" data-act="saveClass" data-c="'+c.id+'">Save class details</button></div>'+
       '<h3>Monthly fee</h3><div class="row" style="flex-wrap:nowrap"><input id="cf-'+c.id+'" type="number" inputmode="numeric" min="0" value="'+(c.fee?esc(c.fee):'')+'" placeholder="Fee in Rs" aria-label="Monthly fee for this class" style="flex:1"><button class="btn" data-act="classFee" data-c="'+c.id+'">Apply to class</button></div><p class="muted small" style="margin-top:-6px">Applies to current students and to students you add later. You can still change one student under Edit.</p>'+
-      '<h3>Add students</h3><label for="ns-'+c.id+'">One student per line. You can add the parent phone after a comma<textarea id="ns-'+c.id+'" placeholder="Ayesha Khan, 0300 1234567&#10;Bilal Ahmed"></textarea></label>'+
+      '<h3>Add students</h3><label for="ns-'+c.id+'">One student per line: roll number, name, parent phone. Roll and phone are optional<textarea id="ns-'+c.id+'" placeholder="1, Ayesha Khan, 0300 1234567&#10;2, Bilal Ahmed"></textarea></label>'+
       '<button class="btn" data-act="addStudents" data-c="'+c.id+'">Add to '+esc(c.name)+'</button>'+
       '<h3>Students ('+c.students.length+')</h3>'+
       (c.students.length?'<div class="names">'+c.students.map(function(s){return studentItem(s)}).join('')+'</div>':'<p class="muted small">No students yet.</p>');
@@ -299,11 +307,12 @@ function vClasses(){
 function studentItem(s){
   var ed=U.sedit===s.id,ask=U.confirm==='del-'+s.id;
   var form=ed?'<div class="col">'+
+    '<label for="sr-'+s.id+'">Roll number<input id="sr-'+s.id+'" value="'+esc(s.roll)+'" maxlength="10" inputmode="numeric"></label>'+
     '<label for="sp-'+s.id+'">Parent name<input id="sp-'+s.id+'" value="'+esc(s.parent_name)+'"></label>'+
     '<label for="sh-'+s.id+'">Parent phone (WhatsApp)<input id="sh-'+s.id+'" type="tel" inputmode="tel" value="'+esc(s.parent_phone)+'" placeholder="0300 1234567"></label>'+
     '<label for="sf-'+s.id+'">Monthly fee in Rs<input id="sf-'+s.id+'" type="number" inputmode="numeric" min="0" value="'+esc(s.fee)+'"></label>'+
     '<div class="row"><button class="btn primary" data-act="saveStu" data-s="'+s.id+'">Save</button><button class="btn danger" data-act="delStu" data-s="'+s.id+'">'+(ask?'Tap to confirm removal':'Remove student')+'</button></div></div>':'';
-  return '<div class="sitem"><div class="row between"><span><b>'+esc(s.name)+'</b><br><span class="muted small">'+(s.parent_name?esc(s.parent_name)+' · ':'')+(s.parent_phone?esc(s.parent_phone):'No parent number')+' · '+rs(s.fee)+'</span></span><button class="btn sm" data-act="editStu" data-s="'+s.id+'">'+(ed?'Close':'Edit')+'</button></div>'+form+'</div>';
+  return '<div class="sitem"><div class="row between"><span><b>'+(s.roll?esc(s.roll)+'. ':'')+esc(s.name)+'</b><br><span class="muted small">'+(s.parent_name?esc(s.parent_name)+' · ':'')+(s.parent_phone?esc(s.parent_phone):'No parent number')+' · '+rs(s.fee)+'</span></span><button class="btn sm" data-act="editStu" data-s="'+s.id+'">'+(ed?'Close':'Edit')+'</button></div>'+form+'</div>';
 }
 
 /* ---------- admin: Fees ---------- */
@@ -315,7 +324,7 @@ function feeRows(){
   });
   return out;
 }
-function feeMsg(r){return greet(r.s)+'This is a reminder from '+SCHOOL+'. The fee for '+monthLabel(U.fmonth)+' for '+r.s.name+' ('+r.c.name+') is pending: '+rs(r.pend)+'. Please pay at your earliest. Thank you.'}
+function feeMsg(r){return greet(r.s)+SCHOOL+' کی طرف سے یاد دہانی: '+r.s.name+' ('+urCls(r.c.name)+') کی '+urMonth(U.fmonth)+' کی فیس باقی ہے: '+rsU(r.pend)+'۔ براہِ کرم جلد ادا کریں۔ شکریہ۔'}
 function vFees(){
   if(!U.fees)return loadingBox();
   var rows=feeRows(),exp=0,got=0,pend=0;
@@ -325,7 +334,7 @@ function vFees(){
     var s=r.s,st=s.due===0?['No fee set','']:(s.paid>=s.due?['Paid','done']:(s.paid>0?['Partial','part']:['Unpaid','bad']));
     var ed=U.fedit===s.id;
     var link=r.pend>0?(waTo(s.parent_phone,feeMsg(r))||''):'';
-    return '<li class="stu"><div class="row between"><div><b>'+esc(s.name)+'</b><div class="muted small">'+esc(r.c.name)+(s.parent_name?' · '+esc(s.parent_name):'')+'</div></div><span class="chip '+st[1]+'">'+st[0]+'</span></div>'+
+    return '<li class="stu"><div class="row between"><div><b>'+(s.roll?esc(s.roll)+'. ':'')+esc(s.name)+'</b><div class="muted small">'+esc(r.c.name)+(s.parent_name?' · '+esc(s.parent_name):'')+'</div></div><span class="chip '+st[1]+'">'+st[0]+'</span></div>'+
     '<div class="counts"><span>Paid '+rs(s.paid)+' of '+rs(s.due)+'</span>'+(r.pend>0?'<span class="a">Pending '+rs(r.pend)+'</span>':'')+'</div>'+
     (ed?'<div class="row" style="flex-wrap:nowrap"><input id="fp-'+s.id+'" type="number" inputmode="numeric" min="0" value="'+s.paid+'" style="flex:1"><button class="btn primary" data-act="paySave" data-s="'+s.id+'">Save</button></div>'
        :'<div class="row">'+(s.due>0&&s.paid<s.due?'<button class="btn sm primary" data-act="payFull" data-s="'+s.id+'">Paid in full</button>':'')+
@@ -341,9 +350,9 @@ function vFees(){
   (shown.length?'<ul class="list">'+list+'</ul>':'<div class="card"><p>'+(rows.length?'Nobody has a pending fee.':'No students yet. Add students and a monthly fee under Classes.')+'</p></div>');
 }
 function pendingMsg(rows){
-  var t='Pending fees - '+SCHOOL+'\nMonth: '+monthLabel(U.fmonth)+'\n',cur='',tot=0;
-  rows.forEach(function(r){if(r.pend<=0)return;if(r.c.name!==cur){cur=r.c.name;t+='\n'+cur+':'}t+='\n- '+r.s.name+': '+rs(r.pend);tot+=r.pend});
-  return t+'\n\nTotal pending: '+rs(tot);
+  var t='بقایا فیس - '+SCHOOL+'\nمہینہ: '+urMonth(U.fmonth)+'\n',cur='',tot=0;
+  rows.forEach(function(r){if(r.pend<=0)return;if(r.c.name!==cur){cur=r.c.name;t+='\n'+urCls(cur)+':'}t+='\n- '+who(r.s)+': '+rsU(r.pend);tot+=r.pend});
+  return t+'\n\nکل بقایا: '+rsU(tot);
 }
 
 /* ---------- admin: Results ---------- */
@@ -359,9 +368,9 @@ function resultFor(c,exams){
 function num(n){return String(Math.round(n*100)/100)}
 function titlesOf(exams){var t=[];exams.forEach(function(e){if(t.indexOf(e.title)<0)t.push(e.title)});return t}
 function resMsg(c,title,exams,r){
-  var t='Result - '+SCHOOL+'\nStudent: '+r.s.name+' ('+c.name+')\nExam: '+title+'\n';
+  var t='نتیجہ - '+SCHOOL+'\nطالب علم: '+r.s.name+' ('+urCls(c.name)+')'+(r.s.roll?'\nرول نمبر: '+r.s.roll:'')+'\nامتحان: '+title+'\n';
   exams.forEach(function(e,i){if(r.cells[i]!=null)t+='\n'+e.subject+': '+num(r.cells[i])+'/'+e.total});
-  return t+'\n\nTotal: '+num(r.got)+'/'+r.tot+' ('+r.pct+'%)'+(r.rank?'\nPosition: '+r.rank+' of '+r.of:'');
+  return t+'\n\nکل نمبر: '+num(r.got)+'/'+r.tot+' ('+r.pct+'%)'+(r.rank?'\nپوزیشن: '+r.of+' میں سے '+r.rank:'');
 }
 function vResults(){
   var out='<label for="xcid">Class<select id="xcid">'+clsOpts(U.xcid,'Choose a class')+'</select></label>';
@@ -376,8 +385,8 @@ function vResults(){
     var head='<tr><th>Student</th>'+ex.map(function(e){return '<th class="n">'+esc(e.subject)+' /'+e.total+'</th>'}).join('')+'<th class="n">Total</th><th class="n">%</th><th class="n">Pos</th><th>Parent</th></tr>';
     var body=rows.map(function(r){
       var msg=r.tot?resMsg(c,t,ex,r):'';
-      var l=msg?(waTo(r.s.parent_phone,greet(r.s)+'\n\n'+msg)||waLink(msg)):'';
-      return '<tr><td>'+esc(r.s.name)+'</td>'+r.cells.map(function(v){return '<td class="n">'+(v==null?'-':num(v))+'</td>'}).join('')+
+      var l=msg?(waTo(r.s.parent_phone,greet(r.s)+'\n'+msg)||waLink(msg)):'';
+      return '<tr><td>'+(r.s.roll?esc(r.s.roll)+'. ':'')+esc(r.s.name)+'</td>'+r.cells.map(function(v){return '<td class="n">'+(v==null?'-':num(v))+'</td>'}).join('')+
         '<td class="n">'+(r.tot?num(r.got)+'/'+r.tot:'-')+'</td><td class="n">'+(r.pct==null?'-':r.pct+'%')+'</td><td class="n">'+(r.rank||'-')+'</td>'+
         '<td>'+(l?'<a class="btn wa sm" target="_blank" rel="noopener" href="'+l+'">'+(waPhone(r.s.parent_phone)?'Send':'Share')+'</a>':'')+'</td></tr>';
     }).join('');
@@ -389,8 +398,8 @@ function vResults(){
 /* ---------- admin: Notices ---------- */
 function noticeMsg(n){
   var cn=n.class_name||'';
-  if(n.kind==='homework')return 'Homework - '+cn+'\nDate: '+fmtDate(n.day)+'\n\n'+n.body+(n.author?'\n\n- '+n.author:'')+'\n'+SCHOOL;
-  return SCHOOL+' - Notice\nDate: '+fmtDate(n.day)+'\n\n'+n.body;
+  if(n.kind==='homework')return 'ہوم ورک - '+urCls(cn)+'\nتاریخ: '+urDate(n.day)+'\n\n'+n.body+(n.author?'\n\n- '+n.author:'')+'\n'+SCHOOL;
+  return SCHOOL+' - اعلان\nتاریخ: '+urDate(n.day)+'\n\n'+n.body;
 }
 function vNotices(){
   var form='<section class="card"><h3>New notice or homework</h3>'+
@@ -400,7 +409,7 @@ function vNotices(){
     '<button class="btn primary" data-act="postNotice">Post</button></section>';
   if(!U.notices)return form+loadingBox();
   var td=todayStr(),hw=U.notices.filter(function(n){return n.kind==='homework'&&n.day===td});
-  var allHw=hw.length?'<a class="btn wa" target="_blank" rel="noopener" href="'+waLink('Homework - '+SCHOOL+'\nDate: '+fmtDate(td)+'\n'+hw.map(function(n){return '\n'+(n.class_name||'')+':\n'+n.body}).join('\n'))+'">Share today\'s homework (all classes)</a>':'';
+  var allHw=hw.length?'<a class="btn wa" target="_blank" rel="noopener" href="'+waLink('ہوم ورک - '+SCHOOL+'\nتاریخ: '+urDate(td)+'\n'+hw.map(function(n){return '\n'+urCls(n.class_name||'')+':\n'+n.body}).join('\n'))+'">Share today\'s homework (all classes)</a>':'';
   var list=U.notices.map(function(n){
     var c=n.class_id?clsById(n.class_id):null;
     return '<article class="note'+(n.kind==='homework'?' hw':'')+'"><div class="row between"><span class="chip'+(n.kind==='homework'?' part':'')+'">'+(n.kind==='homework'?'Homework':'Notice')+' · '+esc(n.class_name||'Whole school')+'</span><span class="muted small">'+esc(fmtDate(n.day))+'</span></div>'+
@@ -442,15 +451,15 @@ function vMore(){
     U.report.classes.forEach(function(c){c.students.forEach(function(s){var t=s.p+s.a+s.l;P+=s.p;T+=t;var pc=pctOf(s);if(t>=3&&pc!=null&&pc<75)low.push({c:c,s:s,pc:pc})})});
     low.sort(function(a,b){return a.pc-b.pc});
     var lowHtml=low.length?'<section class="card"><h3>Below 75% attendance ('+low.length+')</h3><p class="muted small" style="margin-top:-6px">Only students with 3 or more recorded days.</p>'+low.map(function(r){
-      var msg=greet(r.s)+r.s.name+' ('+r.c.name+') attended '+r.pc+'% of the days marked in '+monthLabel(U.rmonth)+' ('+r.s.a+' absent). Please make sure '+r.s.name+' attends school regularly. - '+SCHOOL;
+      var msg=greet(r.s)+r.s.name+' ('+urCls(r.c.name)+') کی '+urMonth(U.rmonth)+' میں حاضری '+r.pc+'% رہی ('+r.s.a+' غیر حاضریاں)۔ براہِ کرم '+r.s.name+' کی سکول میں باقاعدہ حاضری یقینی بنائیں۔ - '+SCHOOL;
       var l=waTo(r.s.parent_phone,msg);
-      return '<div class="sitem"><div class="row between"><span><b>'+esc(r.s.name)+'</b><br><span class="muted small">'+esc(r.c.name)+' · '+r.s.p+' present, '+r.s.a+' absent, '+r.s.l+' leave</span></span><span class="chip bad">'+r.pc+'%</span></div>'+
+      return '<div class="sitem"><div class="row between"><span><b>'+(r.s.roll?esc(r.s.roll)+'. ':'')+esc(r.s.name)+'</b><br><span class="muted small">'+esc(r.c.name)+' · '+r.s.p+' present, '+r.s.a+' absent, '+r.s.l+' leave</span></span><span class="chip bad">'+r.pc+'%</span></div>'+
         (l?'<a class="btn wa sm" style="align-self:flex-start" target="_blank" rel="noopener" href="'+l+'">Message parent</a>':'<span class="muted small">No parent number saved</span>')+'</div>';
     }).join('')+'</section>':'<div class="card"><p>No student is below 75% this month.</p></div>';
     var cls=U.report.classes.filter(function(c){return c.students.length}).map(function(c){
       var cp=0,ct=0;c.students.forEach(function(s){cp+=s.p;ct+=s.p+s.a+s.l});
       var open=U.repOpen===c.id,avg=ct?Math.round(cp*100/ct)+'%':'-';
-      var tbl=open?'<div class="tbl"><table><tr><th>Student</th><th class="n">P</th><th class="n">A</th><th class="n">L</th><th class="n">%</th></tr>'+c.students.map(function(s){var pc=pctOf(s);return '<tr><td>'+esc(s.name)+'</td><td class="n">'+s.p+'</td><td class="n">'+s.a+'</td><td class="n">'+s.l+'</td><td class="n">'+(pc==null?'-':pc+'%')+'</td></tr>'}).join('')+'</table></div>':'';
+      var tbl=open?'<div class="tbl"><table><tr><th>Student</th><th class="n">P</th><th class="n">A</th><th class="n">L</th><th class="n">%</th></tr>'+c.students.map(function(s){var pc=pctOf(s);return '<tr><td>'+(s.roll?esc(s.roll)+'. ':'')+esc(s.name)+'</td><td class="n">'+s.p+'</td><td class="n">'+s.a+'</td><td class="n">'+s.l+'</td><td class="n">'+(pc==null?'-':pc+'%')+'</td></tr>'}).join('')+'</table></div>':'';
       return '<article class="card'+(open?' open':'')+'"><button class="cbtn" data-act="openRep" data-c="'+c.id+'" aria-expanded="'+open+'"><span><b>'+esc(c.name)+'</b><br><span class="muted small">'+c.days+' days marked · average '+avg+'</span></span><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>'+tbl+'</article>';
     }).join('');
     return head+'<div class="totals three"><div class="tot p"><b>'+(T?Math.round(P*100/T)+'%':'-')+'</b><span>School average</span></div><div class="tot"><b>'+T+'</b><span>Marks recorded</span></div><div class="tot a"><b>'+low.length+'</b><span>Below 75%</span></div></div>'+
@@ -479,7 +488,7 @@ function vTAtt(){
   var rows=t.students.map(function(st,i){
     var v=m[st.id];
     function b(k,label){return '<button class="sg '+k+(v===k?' on':'')+'" aria-pressed="'+(v===k)+'" data-act="mark" data-s="'+st.id+'" data-v="'+k+'">'+label+'</button>'}
-    return '<li class="stu"><div class="nm"><i>'+(i+1)+'</i><span>'+esc(st.name)+'</span></div><div class="seg" role="group" aria-label="Attendance for '+esc(st.name)+'">'+b('p','Present')+b('a','Absent')+b('l','Leave')+'</div></li>';
+    return '<li class="stu"><div class="nm"><i>'+esc(st.roll||i+1)+'</i><span>'+esc(st.name)+'</span></div><div class="seg" role="group" aria-label="Attendance for '+esc(st.name)+'">'+b('p','Present')+b('a','Absent')+b('l','Leave')+'</div></li>';
   }).join('');
   return dateBox()+
   (s.n?'<div class="card"><div class="row between"><b>'+marked+' of '+s.n+' marked</b><span class="muted small">Sent to admin automatically</span></div><div class="progress"><div style="width:'+Math.round(marked/s.n*100)+'%"></div></div>'+
@@ -503,7 +512,7 @@ function vTMarks(){
     if(open){
       body='<div class="col" style="gap:8px">'+t.students.map(function(s,i){
         var v=e.marks[s.id];
-        return '<div class="row" style="flex-wrap:nowrap"><span style="flex:1;min-width:0;overflow-wrap:anywhere">'+(i+1)+'. '+esc(s.name)+'</span><input data-m="'+s.id+'" type="number" inputmode="decimal" step="0.5" min="0" max="'+e.total+'" value="'+(v==null?'':esc(v))+'" placeholder="/'+e.total+'" aria-label="Marks for '+esc(s.name)+'" style="width:96px;flex:none"></div>'}).join('')+
+        return '<div class="row" style="flex-wrap:nowrap"><span style="flex:1;min-width:0;overflow-wrap:anywhere">'+esc(s.roll||i+1)+'. '+esc(s.name)+'</span><input data-m="'+s.id+'" type="number" inputmode="decimal" step="0.5" min="0" max="'+e.total+'" value="'+(v==null?'':esc(v))+'" placeholder="/'+e.total+'" aria-label="Marks for '+esc(s.name)+'" style="width:96px;flex:none"></div>'}).join('')+
         '</div><div class="row"><button class="btn primary" data-act="saveMarks" data-e="'+e.id+'">Save marks</button><button class="btn danger" data-act="delExam" data-e="'+e.id+'">'+(U.confirm==='de-'+e.id?'Tap to confirm delete':'Delete subject')+'</button></div><p class="muted small">Leave a box empty if the student was absent.</p>';
     }
     return '<article class="card'+(open?' open':'')+'"><button class="cbtn" data-act="openExam" data-e="'+e.id+'" aria-expanded="'+open+'"><span><b>'+esc(e.title)+' · '+esc(e.subject)+'</b><br><span class="muted small">Total '+e.total+' · '+esc(fmtDate(e.date))+' · '+entered+' of '+t.students.length+' entered</span></span>'+
@@ -605,7 +614,7 @@ function act(a,d){
   case 'editStu':U.sedit=U.sedit===d.s?null:d.s;break;
   case 'saveStu':
     var fee=parseInt(val('sf-'+d.s)||'0',10);
-    call('admin_save_student',{p_pin:U.pin,p_student:d.s,p_parent_name:val('sp-'+d.s),p_parent_phone:val('sh-'+d.s),p_fee:isNaN(fee)?0:fee}).then(function(r){
+    call('admin_save_student',{p_pin:U.pin,p_student:d.s,p_roll:val('sr-'+d.s),p_parent_name:val('sp-'+d.s),p_parent_phone:val('sh-'+d.s),p_fee:isNaN(fee)?0:fee}).then(function(r){
       if(!r)return;U.sedit=null;after('Student saved.',loadAdmin)});
     return;
   case 'delStu':
@@ -647,15 +656,15 @@ function act(a,d){
     if(isNaN(amt)||amt<0)return say('Enter the amount as a number.');
     paidDo(d.s,amt);return;
   case 'dlFees':
-    var fr=[['Class','Student','Parent','Parent phone','Month','Fee due','Paid','Pending']];
-    feeRows().forEach(function(r){fr.push([r.c.name,r.s.name,r.s.parent_name,{x:r.s.parent_phone},U.fmonth,r.s.due,r.s.paid,r.pend])});
+    var fr=[['Class','Roll','Student','Parent','Parent phone','Month','Fee due','Paid','Pending']];
+    feeRows().forEach(function(r){fr.push([r.c.name,r.s.roll,r.s.name,r.s.parent_name,{x:r.s.parent_phone},U.fmonth,r.s.due,r.s.paid,r.pend])});
     saveFile('Fees-'+U.fmonth+'.csv',csv(fr));return;
   /* results */
   case 'dlRes':
     var cc=clsById(U.xcid),ts=titlesOf(U.xdata.exams),title=ts[+d.t]||'Exam';
     var ex=U.xdata.exams.filter(function(e){return e.title===title}),rr=resultFor(cc,ex);
-    var out=[['Student'].concat(ex.map(function(e){return e.subject+' /'+e.total}),['Total obtained','Total marks','Percent','Position'])];
-    rr.forEach(function(r){out.push([r.s.name].concat(r.cells.map(function(v){return v==null?'':v}),[r.tot?r.got:'',r.tot||'',r.pct==null?'':r.pct,r.rank||'']))});
+    var out=[['Roll','Student'].concat(ex.map(function(e){return e.subject+' /'+e.total}),['Total obtained','Total marks','Percent','Position'])];
+    rr.forEach(function(r){out.push([r.s.roll,r.s.name].concat(r.cells.map(function(v){return v==null?'':v}),[r.tot?r.got:'',r.tot||'',r.pct==null?'':r.pct,r.rank||'']))});
     saveFile('Result-'+cc.name.replace(/[^A-Za-z0-9]+/g,'-')+'-'+title.replace(/[^A-Za-z0-9]+/g,'-')+'.csv',csv(out));return;
   /* notices */
   case 'postNotice':
@@ -683,14 +692,14 @@ function act(a,d){
   /* report, backup */
   case 'openRep':U.repOpen=U.repOpen===d.c?null:d.c;break;
   case 'dlReport':
-    var rp=[['Class','Student','Parent phone','Present','Absent','Leave','Present %']];
-    U.report.classes.forEach(function(c){c.students.forEach(function(s){var pc=pctOf(s);rp.push([c.name,s.name,{x:s.parent_phone},s.p,s.a,s.l,pc==null?'':pc])})});
+    var rp=[['Class','Roll','Student','Parent phone','Present','Absent','Leave','Present %']];
+    U.report.classes.forEach(function(c){c.students.forEach(function(s){var pc=pctOf(s);rp.push([c.name,s.roll,s.name,{x:s.parent_phone},s.p,s.a,s.l,pc==null?'':pc])})});
     saveFile('Attendance-'+U.rmonth+'.csv',csv(rp));return;
   case 'dlBackup':
     call('admin_backup',{p_pin:U.pin}).then(function(r){if(!r)return;saveFile('BFS-backup-'+todayStr()+'.json',JSON.stringify(r),'application/json')});return;
   case 'dlStudents':
-    var sr=[['Class','Student','Parent','Parent phone','Monthly fee']];
-    U.data.classes.forEach(function(c){c.students.forEach(function(s){sr.push([c.name,s.name,s.parent_name,{x:s.parent_phone},s.fee])})});
+    var sr=[['Class','Roll','Student','Parent','Parent phone','Monthly fee']];
+    U.data.classes.forEach(function(c){c.students.forEach(function(s){sr.push([c.name,s.roll,s.name,s.parent_name,{x:s.parent_phone},s.fee])})});
     saveFile('Students-'+todayStr()+'.csv',csv(sr));return;
   /* teacher */
   case 'ttab':U.ttab=d.v;U.confirm='';render();enterTeacherTab().then(render);return;
