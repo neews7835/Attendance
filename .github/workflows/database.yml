@@ -1,0 +1,26 @@
+# Applies the SQL files in /supabase to the school database whenever they change.
+# All SQL files are safe to run more than once, so this can run on every change.
+name: Update database
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/*.sql']
+  workflow_dispatch:
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run SQL files in order
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "Secret SUPABASE_DB_URL is not set."; exit 1; fi
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          for f in supabase/schema.sql $(ls supabase/update-*.sql | sort -V); do
+            echo "Running $f"
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+          done
+          echo "Database is up to date."
