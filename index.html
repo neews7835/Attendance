@@ -111,6 +111,7 @@ td.n,th.n{text-align:right}
 .toast{background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:.88rem;font-weight:500;max-width:100%}
 .loading{text-align:center;padding:40px 0}
 .banner{background:color-mix(in srgb,var(--a) 12%,transparent);border:1px solid var(--a);border-radius:10px;padding:12px;font-size:.88rem}
+.statusbar{display:grid;gap:8px;margin:0 0 12px} .statusbar .banner{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap} .statusrow{display:flex;justify-content:flex-end}
 @media (prefers-reduced-motion:reduce){.chev{transition:none}}
 </style>
 </head>
@@ -148,30 +149,189 @@ var U={view:'boot',tab:'today',more:null,date:todayStr(),cid:null,open:null,err:
   notices:null,staff:null,rmonth:monthStr(),report:null,repOpen:null,sedit:null,
   t:null,ttab:'att',tex:null,tnot:null,texNew:false,texOpen:null};
 
+/* ---------- copy kept on this phone (for offline use) ---------- */
+function lsGet(k){try{return JSON.parse(localStorage.getItem('bfs:'+k)||'null')}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem('bfs:'+k,JSON.stringify(v));return true}catch(e){return false}}
+function lsDel(k){try{localStorage.removeItem('bfs:'+k)}catch(e){}}
+function scope(){return U.view==='admin'?'admin':'c'+U.cid}
+function isOff(){return U.offline||navigator.onLine===false}
+var QMSG='Saved on this phone. It will be sent when the internet is back.';
+function argsFor(key){
+  switch(key){
+    case 'data':case 'staff':return {p_day:U.date};
+    case 'fees':return {p_month:U.fmonth};
+    case 'xdata':return {p_class:U.xcid};
+    case 'report':return {p_month:U.rmonth};
+    case 't':return {p_class:U.cid,p_day:U.date};
+    case 'tex':case 'tnot':return {p_class:U.cid};
+  }
+  return {};
+}
+function snapSave(key){if(U[key]!=null)lsSet(scope()+':'+key,{p:JSON.stringify(argsFor(key)),v:U[key]})}
+function clearMarks(key,v){
+  if(key==='data'&&v&&v.classes)v.classes.forEach(function(c){c.marks={}});
+  if(key==='t'&&v)v.marks={};
+  return v;
+}
+function sha(s){
+  if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return Promise.resolve('');
+  return crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(function(b){
+    return [].map.call(new Uint8Array(b),function(x){return ('0'+x.toString(16)).slice(-2)}).join('');
+  }).catch(function(){return ''});
+}
+
 /* ---------- server calls ---------- */
-function rpc(fn,args){
+function rpc(fn,args,ms){
   var h={'apikey':CFG.SUPABASE_KEY,'Content-Type':'application/json'};
   if(CFG.SUPABASE_KEY.indexOf('eyJ')===0)h['Authorization']='Bearer '+CFG.SUPABASE_KEY;
-  return fetch(CFG.SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args||{})})
-    .then(function(r){return r.json().then(function(j){return {r:r,j:j}})})
+  var ctl=('AbortController' in window)?new AbortController():null;
+  var to=ctl?setTimeout(function(){ctl.abort()},ms||12000):null;
+  var OFF={ok:false,offline:true,error:'No internet connection. This needs the internet; please try again when you are online.'};
+  return fetch(CFG.SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args||{}),signal:ctl?ctl.signal:undefined})
+    .then(function(r){return r.json().then(function(j){return {r:r,j:j}},function(){return {r:r,j:null}})})
     .then(function(x){
+      clearTimeout(to);
       if(!x.r.ok){
+        if(x.r.status>=500||x.r.status===429)return {ok:false,offline:true,error:'The server is busy right now. Please try again.'};
         var m=(x.j&&x.j.message)||'Server error.';
         if(/Could not find the function|schema cache/i.test(m))m='This feature needs the database update. Run update-1.sql in Supabase (SQL Editor).';
         return {ok:false,error:m};
       }
       return x.j;
     })
-    .catch(function(){return {ok:false,error:'No internet connection. Please try again.'}});
+    .catch(function(){clearTimeout(to);return OFF});
 }
 var AUTH_ERR=/^(Wrong (admin|class) PIN|No PIN is set|Too many wrong)/;
+function fail(r,quiet){
+  var m=(r&&r.error)||'Something went wrong.';
+  if(AUTH_ERR.test(m)&&U.view!=='login'){doLogout(m);return}
+  if(!quiet)say(m);
+}
 function call(fn,args,quiet){
   return rpc(fn,args).then(function(r){
-    if(r&&r.ok)return r;
-    var m=(r&&r.error)||'Something went wrong.';
-    if(AUTH_ERR.test(m)&&U.view!=='login'){doLogout(m);return null}
-    if(!quiet)say(m);
-    return null;
+    if(r&&r.ok){U.offline=false;return r}
+    fail(r,quiet);return null;
+  });
+}
+
+/* ---------- entries waiting to be sent (offline queue) ---------- */
+var LABEL={teacher_mark:'Attendance',teacher_mark_all_present:'Mark all present',teacher_save_marks:'Marks',teacher_post:'Homework',admin_set_paid:'Fee payment',admin_mark_staff:'Teacher attendance',admin_post_notice:'Notice'};
+function qGet(){return lsGet('queue')||[]}
+function qSet(q){return lsSet('queue',q)}
+function qCount(){var sc=(U.view==='admin'||U.view==='teacher')?scope():'-';return qGet().filter(function(x){return x.s===sc}).length}
+function enqueue(fn,args,dk){
+  var a={};Object.keys(args).forEach(function(k){if(k!=='p_pin')a[k]=args[k]});
+  var sc=scope(),q=qGet();
+  if(dk){
+    if(fn==='teacher_save_marks'){
+      var o=q.filter(function(x){return x.s===sc&&x.k===dk})[0];
+      if(o)a.p_marks=Object.assign({},o.args.p_marks,a.p_marks);
+    }
+    q=q.filter(function(x){return !(x.s===sc&&x.k===dk)});
+  }
+  q.push({id:Date.now()+'-'+Math.random().toString(36).slice(2,7),fn:fn,args:a,s:sc,k:dk||'',at:Date.now()});
+  return qSet(q);
+}
+var flushing=null;
+function flush(){
+  if(flushing)return flushing;
+  if(!(U.view==='admin'||U.view==='teacher')||!U.pin||navigator.onLine===false)return Promise.resolve(0);
+  var sc=scope();
+  if(!qGet().some(function(x){return x.s===sc}))return Promise.resolve(0);
+  var sent=0;
+  flushing=new Promise(function(done){
+    (function step(){
+      var it=qGet().filter(function(x){return x.s===sc})[0];
+      if(!it)return done(sent);
+      var a={};Object.keys(it.args).forEach(function(k){a[k]=it.args[k]});a.p_pin=U.pin;
+      rpc(it.fn,a).then(function(r){
+        if(r&&r.offline){U.offline=true;return done(sent)}
+        if(r&&r.ok){qSet(qGet().filter(function(x){return x.id!==it.id}));sent++;U.offline=false;return step()}
+        var m=(r&&r.error)||'Rejected.';
+        if(AUTH_ERR.test(m)){doLogout(m);return done(sent)}
+        qSet(qGet().filter(function(x){return x.id!==it.id}));
+        U.failed=(U.failed||[]).concat([{t:LABEL[it.fn]||'Entry',m:m}]);lsSet('failed:'+sc,U.failed);
+        step();
+      });
+    })();
+  }).then(function(n){flushing=null;return n},function(){flushing=null;return 0});
+  return flushing;
+}
+function send(fn,args,dk){
+  if(qCount()>0){
+    if(!enqueue(fn,args,dk))return Promise.resolve({ok:false,error:'Could not save on this phone (storage is full).'});
+    return flush().then(function(){return {ok:true,queued:qCount()>0}});
+  }
+  return rpc(fn,args).then(function(r){
+    if(r&&r.ok){U.offline=false;return r}
+    if(r&&r.offline){
+      U.offline=true;
+      if(!enqueue(fn,args,dk))return {ok:false,error:'Could not save on this phone (storage is full).'};
+      return {ok:true,queued:true};
+    }
+    return r;
+  });
+}
+function callQ(fn,args,dk){
+  return send(fn,args,dk).then(function(r){
+    if(r&&r.ok){if(r.queued)render();return r}
+    fail(r);return null;
+  });
+}
+function reloadCurrent(){
+  if(U.view==='admin')return loadAdmin(true).then(function(){return enterAdminTab(true)});
+  if(U.view==='teacher')return loadTeacher(true).then(function(){return enterTeacherTab(true)});
+  return Promise.resolve();
+}
+function syncNow(){
+  if(!(U.view==='admin'||U.view==='teacher'))return Promise.resolve();
+  return flush().then(reloadCurrent).then(render);
+}
+/* fetch the other pages once, so they also open offline */
+function warm(sent){
+  var ps=[];
+  if(U.view==='admin'){if(sent)ps.push(loadAdmin(true));ps.push(loadFees(true),loadNotices(true),loadStaff(true))}
+  else if(U.view==='teacher'){if(sent)ps.push(loadTeacher(true));ps.push(loadTEx(true),loadTNot(true))}
+  return Promise.all(ps).then(render);
+}
+function afterEnter(){
+  U.failed=lsGet('failed:'+scope())||[];
+  flush().then(warm);
+}
+function enter(role,pin,cid){
+  U.pin=pin;
+  if(role==='admin'){U.view='admin';U.tab='today';U.more=null;sess({role:'admin',pin:pin})}
+  else{U.cid=cid;U.view='teacher';U.ttab='att';sess({role:'teacher',pin:pin,cid:cid})}
+  snapSave(role==='admin'?'data':'t');
+  render();afterEnter();
+}
+function loginWith(role,cid,fn,args,key){
+  var pin=U.pin,sc=role==='admin'?'admin':'c'+cid,hk='ph:'+sc;
+  rpc(fn,args).then(function(r){
+    if(r&&r.ok){
+      return sha('bfs|'+sc+'|'+pin).then(function(hh){
+        if(hh)lsSet(hk,hh);
+        U.busy=false;U.offline=false;U[key]=r;enter(role,pin,cid);
+      });
+    }
+    if(r&&r.offline){
+      return sha('bfs|'+sc+'|'+pin).then(function(hh){
+        var snap=lsGet(sc+':'+key),stored=lsGet(hk);
+        U.busy=false;U.pin='';
+        if(!hh)U.err='No internet. This phone cannot log in offline.';
+        else if(!stored||!snap||snap.v==null)U.err='No internet. The first login on this phone needs the internet.';
+        else if(hh!==stored)U.err='Wrong '+(role==='admin'?'admin':'class')+' PIN.';
+        else{
+          U.offline=true;
+          U[key]=snap.p===JSON.stringify(argsFor(key))?snap.v:clearMarks(key,snap.v);
+          U.err='';enter(role,pin,cid);return;
+        }
+        render();
+      });
+    }
+    U.busy=false;
+    if(/^Wrong/.test((r&&r.error)||''))lsDel(hk);
+    U.err=(r&&r.error)||'Something went wrong.';U.pin='';render();
   });
 }
 function sess(set){try{if(set===null)sessionStorage.removeItem('bfs');else if(set)sessionStorage.setItem('bfs',JSON.stringify(set));else return JSON.parse(sessionStorage.getItem('bfs')||'null')}catch(e){return null}}
@@ -245,13 +405,21 @@ function top(role,sub){
   '<button class="btn sm" data-act="logout">Log out</button></header>';
 }
 function dateBox(){return '<label for="dt">Date<input id="dt" type="date" value="'+U.date+'"></label>'}
-function loadingBox(){return '<p class="loading muted">Loading...</p>'}
+function loadingBox(){return isOff()?'<div class="card"><p>This page is not saved on this phone yet. Open it once with the internet and it will work offline after that.</p></div>':'<p class="loading muted">Loading...</p>'}
+function vStatus(){
+  var n=qCount(),s='';
+  if(isOff())s+='<div class="banner" role="status"><span><b>Offline.</b> Your entries are saved on this phone'+(n?' ('+n+' waiting)':'')+' and will be sent when the internet is back.</span></div>';
+  else if(n)s+='<div class="banner" role="status"><span>'+n+' entr'+(n>1?'ies':'y')+' waiting to be sent.</span><button class="btn sm" data-act="syncNow">Send now</button></div>';
+  (U.failed||[]).forEach(function(f){s+='<div class="banner" role="alert"><span><b>Not saved: '+esc(f.t)+'.</b> '+esc(f.m)+'</span></div>'});
+  if(U.failed&&U.failed.length)s+='<div class="statusrow"><button class="btn sm" data-act="clearFailed">Dismiss</button></div>';
+  return s?'<div class="statusbar">'+s+'</div>':'';
+}
 function vBoot(){return '<main class="wrap">'+loadingBox()+'</main>'}
 function vSetup(){return '<main class="wrap"><header class="login-head"><img class="logo" src="icon-192.png" width="96" height="96" alt="School logo"><h1>'+esc(SCHOOL)+'</h1></header><div class="banner">The app is not connected to the database yet. Open <b>config.js</b> and paste the publishable key.</div></main>'}
 function vLogin(){
   var opts=U.classes.map(function(c){return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>'}).join('');
   return '<main class="wrap"><header class="login-head"><img class="logo" src="icon-192.png" width="112" height="112" alt="The Best Future School and College logo"><div><h1>'+esc(SCHOOL)+'</h1><p class="muted small">Bahara Kau, Islamabad · Attendance register</p></div></header>'+
-  '<section class="card"><h2>Teacher</h2><label for="tcls">Your class<select id="tcls">'+opts+'</select></label>'+
+  (isOff()?'<div class="banner" role="status">You are offline. If you have used this phone before, you can still log in with your PIN.</div>':'')+'<section class="card"><h2>Teacher</h2><label for="tcls">Your class<select id="tcls">'+opts+'</select></label>'+
   '<label for="tpin">Class PIN<input id="tpin" type="password" inputmode="numeric" autocomplete="off"></label>'+
   '<button class="btn primary" data-act="loginTeacher"'+(U.busy?' disabled':'')+'>Open my class</button></section>'+
   '<section class="card"><h2>Admin</h2><label for="apin">Admin PIN<input id="apin" type="password" inputmode="numeric" autocomplete="off"></label>'+
@@ -416,7 +584,7 @@ function vNotices(){
     '<div class="body">'+esc(n.body)+'</div>'+(n.author?'<p class="muted small">'+esc(n.author)+'</p>':'')+
     '<div class="row"><a class="btn wa sm" target="_blank" rel="noopener" href="'+waLink(noticeMsg(n))+'">Share on WhatsApp</a>'+
     (c&&c.wa_group?'<a class="btn sm" target="_blank" rel="noopener" href="'+esc(c.wa_group)+'">Open group</a>':'')+
-    '<button class="btn sm danger" data-act="delNotice" data-n="'+n.id+'">'+(U.confirm==='dn-'+n.id?'Tap to confirm':'Delete')+'</button></div></article>';
+    (String(n.id).indexOf('tmp-')===0?'<span class="muted small">Waiting to be sent</span>':'<button class="btn sm danger" data-act="delNotice" data-n="'+n.id+'">'+(U.confirm==='dn-'+n.id?'Tap to confirm':'Delete')+'</button>')+'</div></article>';
   }).join('');
   return form+allHw+(list||'<p class="muted">Nothing posted yet.</p>');
 }
@@ -479,7 +647,7 @@ function vAdmin(){
   var tabs=[['today','Today'],['classes','Classes'],['fees','Fees'],['results','Results'],['notices','Notices'],['more','More']].map(function(t){
     return '<button class="tab" role="tab" aria-selected="'+(U.tab===t[0])+'" data-act="tab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('');
   var body=!U.data?loadingBox():(U.tab==='today'?vToday():U.tab==='classes'?vClasses():U.tab==='fees'?vFees():U.tab==='results'?vResults():U.tab==='notices'?vNotices():vMore());
-  return '<main class="wrap">'+top('Admin','')+'<nav class="tabs t6" role="tablist">'+tabs+'</nav>'+body+'</main>';
+  return '<main class="wrap">'+top('Admin','')+vStatus()+'<nav class="tabs t6" role="tablist">'+tabs+'</nav>'+body+'</main>';
 }
 
 /* ---------- teacher ---------- */
@@ -523,9 +691,9 @@ function vTMarks(){
 function vTHw(){
   if(!U.tnot)return loadingBox();
   var list=U.tnot.map(function(n){
-    var own=n.class_id&&n.kind==='homework';
+    var tmp=String(n.id).indexOf('tmp-')===0,own=n.class_id&&n.kind==='homework'&&!tmp;
     return '<article class="note'+(n.kind==='homework'?' hw':'')+'"><div class="row between"><span class="chip'+(n.kind==='homework'?' part':'')+'">'+(n.class_id?'Homework':'School notice')+'</span><span class="muted small">'+esc(fmtDate(n.day))+'</span></div><div class="body">'+esc(n.body)+'</div>'+
-      (own?'<div class="row"><button class="btn sm danger" data-act="delHw" data-n="'+n.id+'">'+(U.confirm==='dh-'+n.id?'Tap to confirm':'Delete')+'</button></div>':'')+'</article>';
+      (tmp?'<p class="muted small">Waiting to be sent to the admin.</p>':'')+(own?'<div class="row"><button class="btn sm danger" data-act="delHw" data-n="'+n.id+'">'+(U.confirm==='dh-'+n.id?'Tap to confirm':'Delete')+'</button></div>':'')+'</article>';
   }).join('');
   return '<section class="card"><h3>Post homework</h3><label for="hw">Today\'s homework<textarea id="hw" maxlength="1000" placeholder="e.g. Urdu: page 12, exercise A. Maths: table of 7."></textarea></label><button class="btn primary" data-act="postHw">Post homework</button><p class="muted small">The admin shares it to the class WhatsApp group.</p></section>'+(list||'<p class="muted">Nothing posted yet.</p>');
 }
@@ -534,7 +702,7 @@ function vTeacher(){
   if(!t)return '<main class="wrap">'+top('Teacher','')+loadingBox()+'</main>';
   var tabs=[['att','Attendance'],['marks','Marks'],['hw','Homework']].map(function(x){
     return '<button class="tab" role="tab" aria-selected="'+(U.ttab===x[0])+'" data-act="ttab" data-v="'+x[0]+'">'+x[1]+'</button>'}).join('');
-  return '<main class="wrap">'+top('Teacher',esc(t.name)+(t.teacher?' · '+esc(t.teacher):''))+'<nav class="tabs t3" role="tablist">'+tabs+'</nav>'+
+  return '<main class="wrap">'+top('Teacher',esc(t.name)+(t.teacher?' · '+esc(t.teacher):''))+vStatus()+'<nav class="tabs t3" role="tablist">'+tabs+'</nav>'+
     (U.ttab==='att'?vTAtt():U.ttab==='marks'?vTMarks():vTHw())+'</main>';
 }
 
@@ -550,7 +718,26 @@ function render(){
 }
 
 /* ---------- data loading ---------- */
-function ld(fn,args,key,pick,q){return call(fn,args,q).then(function(r){if(!r)return false;U[key]=pick?pick(r):r;return true})}
+function ld(fn,args,key,pick,q){
+  var sk=scope()+':'+key,ps=JSON.stringify(argsFor(key));
+  return flush().then(function(){return rpc(fn,args)}).then(function(r){
+    if(r&&r.ok){U.offline=false;U[key]=pick?pick(r):r;lsSet(sk,{p:ps,v:U[key]});return true}
+    if(r&&r.offline){
+      U.offline=true;
+      var s=lsGet(sk);
+      if(s&&s.v!=null){
+        if(s.p!==ps){
+          if(key==='data'||key==='t')s.v=clearMarks(key,s.v);
+          else{if(!q)say('This page is not saved on this phone for this choice.');return false}
+        }
+        U[key]=s.v;return true;
+      }
+      if(!q)say('This page is not saved on this phone yet. Open it once with the internet.');
+      return false;
+    }
+    fail(r,q);return false;
+  });
+}
 function loadAdmin(q){return ld('admin_data',{p_pin:U.pin,p_day:U.date},'data',null,q)}
 function loadFees(q){return ld('admin_fees',{p_pin:U.pin,p_month:U.fmonth},'fees',null,q)}
 function loadXData(q){if(!U.xcid){U.xdata=null;return Promise.resolve(true)}return ld('admin_exams',{p_pin:U.pin,p_class:U.xcid},'xdata',null,q)}
@@ -560,29 +747,31 @@ function loadReport(q){return ld('admin_month_report',{p_pin:U.pin,p_month:U.rmo
 function loadTeacher(q){return ld('teacher_data',{p_class:U.cid,p_pin:U.pin,p_day:U.date},'t',null,q)}
 function loadTEx(q){return ld('teacher_exams',{p_class:U.cid,p_pin:U.pin},'tex',function(r){return r.exams},q)}
 function loadTNot(q){return ld('teacher_notices',{p_class:U.cid,p_pin:U.pin},'tnot',function(r){return r.notices},q)}
-function enterAdminTab(){
-  if(U.tab==='fees')return loadFees();
-  if(U.tab==='notices')return loadNotices();
-  if(U.tab==='results')return loadXData();
-  if(U.tab==='more'){if(U.more==='staff')return loadStaff();if(U.more==='report')return loadReport()}
+function enterAdminTab(q){
+  if(U.tab==='fees')return loadFees(q);
+  if(U.tab==='notices')return loadNotices(q);
+  if(U.tab==='results')return loadXData(q);
+  if(U.tab==='more'){if(U.more==='staff')return loadStaff(q);if(U.more==='report')return loadReport(q)}
   return Promise.resolve(true);
 }
-function enterTeacherTab(){
-  if(U.ttab==='marks')return loadTEx();
-  if(U.ttab==='hw')return loadTNot();
+function enterTeacherTab(q){
+  if(U.ttab==='marks')return loadTEx(q);
+  if(U.ttab==='hw')return loadTNot(q);
   return Promise.resolve(true);
 }
 function doLogout(msg){
   U.view='login';U.pin='';U.data=U.t=U.fees=U.xdata=U.notices=U.staff=U.report=U.tex=U.tnot=null;
-  U.open=U.sedit=U.fedit=U.texOpen=null;U.tab='today';U.more=null;U.ttab='att';U.err=msg||'';sess(null);render();
+  U.open=U.sedit=U.fedit=U.texOpen=null;U.tab='today';U.more=null;U.ttab='att';U.err=msg||'';U.failed=[];U.date=todayStr();sess(null);render();
 }
 function after(msg){
   var ls=[].slice.call(arguments,1);
   return Promise.all(ls.map(function(f){return f(true)})).then(function(){render();if(msg)say(msg)});
 }
 function paidDo(id,amount){
-  call('admin_set_paid',{p_pin:U.pin,p_student:id,p_month:U.fmonth,p_paid:amount}).then(function(r){
-    if(!r)return;U.fedit=null;after('Saved.',loadFees)});
+  callQ('admin_set_paid',{p_pin:U.pin,p_student:id,p_month:U.fmonth,p_paid:amount},'pd:'+U.fmonth+':'+id).then(function(r){
+    if(!r)return;U.fedit=null;
+    if(r.queued){var f=findFee(id);if(f)f.paid=amount;snapSave('fees');render();say(QMSG);return}
+    after('Saved.',loadFees)});
 }
 function findFee(id){var f=null;((U.fees&&U.fees.classes)||[]).forEach(function(c){c.students.forEach(function(s){if(s.id===id)f=s})});return f}
 
@@ -593,19 +782,15 @@ function act(a,d){
   switch(a){
   case 'loginAdmin':
     U.pin=val('apin');U.err='';U.busy=true;render();
-    rpc('admin_data',{p_pin:U.pin,p_day:U.date}).then(function(r){
-      U.busy=false;
-      if(r.ok){U.data=r;U.view='admin';U.tab='today';U.more=null;sess({role:'admin',pin:U.pin})}else{U.err=r.error;U.pin=''}
-      render()});
+    loginWith('admin',null,'admin_data',{p_pin:U.pin,p_day:U.date},'data');
     return;
   case 'loginTeacher':
     U.pin=val('tpin');U.cid=$('tcls').value;U.err='';U.busy=true;render();
-    rpc('teacher_data',{p_class:U.cid,p_pin:U.pin,p_day:U.date}).then(function(r){
-      U.busy=false;
-      if(r.ok){U.t=r;U.view='teacher';U.ttab='att';sess({role:'teacher',pin:U.pin,cid:U.cid})}else{U.err=r.error;U.pin=''}
-      render()});
+    loginWith('teacher',U.cid,'teacher_data',{p_class:U.cid,p_pin:U.pin,p_day:U.date},'t');
     return;
   case 'logout':doLogout('');return;
+  case 'syncNow':syncNow();return;
+  case 'clearFailed':U.failed=[];lsDel('failed:'+scope());break;
   case 'tab':U.tab=d.v;U.more=null;render();enterAdminTab().then(render);return;
   case 'more':U.more=d.v;U.confirm='';render();enterAdminTab().then(render);return;
   case 'back':U.more=null;break;
@@ -646,7 +831,7 @@ function act(a,d){
   case 'setPin':
     var n=val('np');
     call('admin_set_pin',{p_pin:U.pin,p_new:n}).then(function(r){
-      if(!r)return;U.pin=n;sess({role:'admin',pin:n});var el=$('np');if(el)el.value='';say('Admin PIN changed.')});
+      if(!r)return;U.pin=n;sess({role:'admin',pin:n});sha('bfs|admin|'+n).then(function(hh){if(hh)lsSet('ph:admin',hh)});var el=$('np');if(el)el.value='';say('Admin PIN changed.')});
     return;
   /* fees */
   case 'payFull':var f=findFee(d.s);if(f)paidDo(d.s,f.due);return;
@@ -668,8 +853,12 @@ function act(a,d){
     saveFile('Result-'+cc.name.replace(/[^A-Za-z0-9]+/g,'-')+'-'+title.replace(/[^A-Za-z0-9]+/g,'-')+'.csv',csv(out));return;
   /* notices */
   case 'postNotice':
-    call('admin_post_notice',{p_pin:U.pin,p_class:$('nsel').value||null,p_kind:$('nkind').value,p_body:val('nbody')}).then(function(r){
-      if(!r)return;var el=$('nbody');if(el)el.value='';after('Posted.',loadNotices)});
+    var nb=val('nbody'),ncls=$('nsel').value||null,nk=$('nkind').value;
+    if(!nb)return say('Type the message first.');
+    callQ('admin_post_notice',{p_pin:U.pin,p_class:ncls,p_kind:nk,p_body:nb}).then(function(r){
+      if(!r)return;var el=$('nbody');if(el)el.value='';
+      if(r.queued){var nc=ncls?clsById(ncls):null;(U.notices=U.notices||[]).unshift({id:'tmp-'+Date.now(),class_id:ncls,class_name:nc?nc.name:null,kind:nk,body:nb,day:todayStr(),author:null});snapSave('notices');render();say(QMSG);return}
+      after('Posted.',loadNotices)});
     return;
   case 'delNotice':
     if(U.confirm!=='dn-'+d.n){U.confirm='dn-'+d.n;break}
@@ -677,8 +866,8 @@ function act(a,d){
   /* staff */
   case 'markStaff':
     var sf=(U.staff||[]).filter(function(s){return s.id===d.s})[0];if(!sf)return;
-    var old=sf.status,nv=old===d.v?'':d.v;sf.status=nv||null;render();
-    call('admin_mark_staff',{p_pin:U.pin,p_day:U.date,p_staff:d.s,p_status:nv}).then(function(r){if(!r){sf.status=old;render()}});
+    var old=sf.status,nv=old===d.v?'':d.v;sf.status=nv||null;snapSave('staff');render();
+    callQ('admin_mark_staff',{p_pin:U.pin,p_day:U.date,p_staff:d.s,p_status:nv},'ms:'+U.date+':'+d.s).then(function(r){if(!r){sf.status=old;snapSave('staff');render()}});
     return;
   case 'addStaff':
     var names=($('nst').value||'').split('\n').map(function(x){return x.trim()}).filter(Boolean);
@@ -706,12 +895,16 @@ function act(a,d){
   case 'mark':
     var m=U.t.marks=U.t.marks||{},o=m[d.s],nv2=(o===d.v)?'':d.v;
     if(nv2)m[d.s]=nv2;else delete m[d.s];
-    render();
-    call('teacher_mark',{p_class:U.cid,p_pin:U.pin,p_day:U.date,p_student:d.s,p_status:nv2}).then(function(r){
-      if(!r){if(o)m[d.s]=o;else delete m[d.s];render()}});
+    snapSave('t');render();
+    callQ('teacher_mark',{p_class:U.cid,p_pin:U.pin,p_day:U.date,p_student:d.s,p_status:nv2},'m:'+U.date+':'+d.s).then(function(r){
+      if(!r){if(o)m[d.s]=o;else delete m[d.s];snapSave('t');render()}});
     return;
   case 'allPresent':
-    call('teacher_mark_all_present',{p_class:U.cid,p_pin:U.pin,p_day:U.date}).then(function(r){if(!r)return;after('',loadTeacher)});return;
+    callQ('teacher_mark_all_present',{p_class:U.cid,p_pin:U.pin,p_day:U.date},'ap:'+U.date).then(function(r){
+      if(!r)return;
+      if(r.queued){var mm=U.t.marks=U.t.marks||{};U.t.students.forEach(function(s){if(!mm[s.id])mm[s.id]='p'});snapSave('t');render();say(QMSG);return}
+      after('',loadTeacher)});
+    return;
   case 'newExam':U.texNew=!U.texNew;break;
   case 'addExam':
     var tot=parseInt(val('xm'),10);
@@ -725,13 +918,24 @@ function act(a,d){
       if(i.value.trim()==='')mk[i.dataset.m]=null;
       else{var v=Number(i.value);if(isNaN(v))bad=true;mk[i.dataset.m]=v}});
     if(bad)return say('Marks must be numbers.');
-    call('teacher_save_marks',{p_class:U.cid,p_pin:U.pin,p_exam:d.e,p_marks:mk}).then(function(r){if(!r)return;after('Marks saved.',loadTEx)});return;
+    callQ('teacher_save_marks',{p_class:U.cid,p_pin:U.pin,p_exam:d.e,p_marks:mk},'sm:'+d.e).then(function(r){
+      if(!r)return;
+      if(r.queued){
+        var ex=(U.tex||[]).filter(function(e){return e.id===d.e})[0];
+        if(ex)Object.keys(mk).forEach(function(k){if(mk[k]==null)delete ex.marks[k];else ex.marks[k]=mk[k]});
+        snapSave('tex');render();say(QMSG);return}
+      after('Marks saved.',loadTEx)});
+    return;
   case 'delExam':
     if(U.confirm!=='de-'+d.e){U.confirm='de-'+d.e;break}
     U.confirm='';call('teacher_delete_exam',{p_class:U.cid,p_pin:U.pin,p_exam:d.e}).then(function(r){if(!r)return;U.texOpen=null;after('Deleted.',loadTEx)});return;
   case 'postHw':
-    call('teacher_post',{p_class:U.cid,p_pin:U.pin,p_body:val('hw'),p_day:todayStr()}).then(function(r){
-      if(!r)return;var el=$('hw');if(el)el.value='';after('Homework posted.',loadTNot)});
+    var hwb=val('hw'),hwd=todayStr();
+    if(!hwb)return say('Type the homework first.');
+    callQ('teacher_post',{p_class:U.cid,p_pin:U.pin,p_body:hwb,p_day:hwd}).then(function(r){
+      if(!r)return;var el=$('hw');if(el)el.value='';
+      if(r.queued){(U.tnot=U.tnot||[]).unshift({id:'tmp-'+Date.now(),class_id:U.cid,kind:'homework',day:hwd,body:hwb});snapSave('tnot');render();say(QMSG);return}
+      after('Homework posted.',loadTNot)});
     return;
   case 'delHw':
     if(U.confirm!=='dh-'+d.n){U.confirm='dh-'+d.n;break}
@@ -761,14 +965,24 @@ setInterval(function(){
 
 /* ---------- start ---------- */
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}}
+window.addEventListener('online',function(){U.offline=false;if(U.view==='admin'||U.view==='teacher')syncNow();else render()});
+window.addEventListener('offline',function(){U.offline=true;render()});
+setInterval(function(){
+  if(document.hidden||!(U.view==='admin'||U.view==='teacher'))return;
+  if(qCount()>0||U.offline)syncNow();
+},30000);
 render();
 if(configured){
-  rpc('public_classes').then(function(list){
-    U.classes=Array.isArray(list)?list:[];
-    if(!Array.isArray(list))U.err=(list&&list.error)||'Could not reach the school database.';
+  rpc('public_classes',{},6000).then(function(list){
+    if(Array.isArray(list)){U.classes=list;U.offline=false;lsSet('classes',list)}
+    else{
+      var c=lsGet('classes');
+      if(list&&list.offline&&c&&c.length){U.classes=c;U.offline=true}
+      else{U.classes=[];U.err=(list&&list.error)||'Could not reach the school database.'}
+    }
     var s=sess();
-    if(s&&s.role==='admin'){U.pin=s.pin;U.view='admin';render();loadAdmin(true).then(function(ok){if(ok)render();else if(U.view==='admin')doLogout('Could not load your data. Check the internet and log in again.')});return}
-    if(s&&s.role==='teacher'){U.pin=s.pin;U.cid=s.cid;U.view='teacher';render();loadTeacher(true).then(function(ok){if(ok)render();else if(U.view==='teacher')doLogout('Could not load your data. Check the internet and log in again.')});return}
+    if(s&&s.role==='admin'){U.pin=s.pin;U.view='admin';render();loadAdmin(true).then(function(ok){if(ok){render();afterEnter()}else if(U.view==='admin')doLogout('Could not load your data. Check the internet and log in again.')});return}
+    if(s&&s.role==='teacher'){U.pin=s.pin;U.cid=s.cid;U.view='teacher';render();loadTeacher(true).then(function(ok){if(ok){render();afterEnter()}else if(U.view==='teacher')doLogout('Could not load your data. Check the internet and log in again.')});return}
     U.view='login';render();
   });
 }
