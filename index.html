@@ -420,9 +420,9 @@ function vLogin(){
   var opts=U.classes.map(function(c){return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>'}).join('');
   return '<main class="wrap"><header class="login-head"><img class="logo" src="icon-192.png" width="112" height="112" alt="The Best Future School and College logo"><div><h1>'+esc(SCHOOL)+'</h1><p class="muted small">Bahara Kau, Islamabad · Attendance register</p></div></header>'+
   (isOff()?'<div class="banner" role="status">You are offline. If you have used this phone before, you can still log in with your PIN.</div>':'')+'<section class="card"><h2>Teacher</h2><label for="tcls">Your class<select id="tcls">'+opts+'</select></label>'+
-  '<label for="tpin">Class PIN<input id="tpin" type="password" inputmode="numeric" autocomplete="off"></label>'+
+  '<label for="tpin">Class PIN or master password<input id="tpin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'+
   '<button class="btn primary" data-act="loginTeacher"'+(U.busy?' disabled':'')+'>Open my class</button></section>'+
-  '<section class="card"><h2>Admin</h2><label for="apin">Admin PIN<input id="apin" type="password" inputmode="numeric" autocomplete="off"></label>'+
+  '<section class="card"><h2>Admin</h2><label for="apin">Admin PIN or master password<input id="apin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'+
   '<button class="btn" data-act="loginAdmin"'+(U.busy?' disabled':'')+'>Open admin</button></section>'+
   (U.err?'<p class="err" role="alert">'+esc(U.err)+'</p>':'')+
   '<p class="muted small">Teachers: ask the school admin for your class PIN.</p></main>';

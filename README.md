@@ -26,3 +26,14 @@ Never put a `secret` or `service_role` key in this repository.
 
 - The free Supabase database pauses after a week without use. Open the project in Supabase and press "Resume project".
 - It has no automatic backups. Use More > Backup and downloads once a month.
+
+## Master password
+
+`supabase/update-3.sql` adds a master password that opens the admin and every class. It cannot be
+changed from the app. Its hash is stored in the database (`settings`, key `master_hash`), **never in this
+repository**. To set or change it, run once in the Supabase SQL Editor (put your own password inside the quotes):
+
+```sql
+insert into public.settings(key,value) values('master_hash', extensions.crypt('YOUR-PASSWORD', extensions.gen_salt('bf')))
+on conflict (key) do update set value = excluded.value;
+```
