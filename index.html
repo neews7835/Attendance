@@ -574,17 +574,19 @@ function vNotices(){
     '<label for="nsel">Send to<select id="nsel">'+clsOpts('','Whole school')+'</select></label>'+
     '<label for="nkind">Type<select id="nkind"><option value="notice">Notice</option><option value="homework">Homework</option></select></label>'+
     '<label for="nbody">Message<textarea id="nbody" maxlength="1000" placeholder="e.g. School will be closed on Friday."></textarea></label>'+
+    '<label class="check" for="nweb"><input id="nweb" type="checkbox">Show on the school website</label>'+
+    '<p class="muted small" style="margin-top:-6px">Website notices are public: anyone can read them. Do not write children\'s names or private details.</p>'+
     '<button class="btn primary" data-act="postNotice">Post</button></section>';
   if(!U.notices)return form+loadingBox();
   var td=todayStr(),hw=U.notices.filter(function(n){return n.kind==='homework'&&n.day===td});
   var allHw=hw.length?'<a class="btn wa" target="_blank" rel="noopener" href="'+waLink('ہوم ورک - '+SCHOOL+'\nتاریخ: '+urDate(td)+'\n'+hw.map(function(n){return '\n'+urCls(n.class_name||'')+':\n'+n.body}).join('\n'))+'">Share today\'s homework (all classes)</a>':'';
   var list=U.notices.map(function(n){
     var c=n.class_id?clsById(n.class_id):null;
-    return '<article class="note'+(n.kind==='homework'?' hw':'')+'"><div class="row between"><span class="chip'+(n.kind==='homework'?' part':'')+'">'+(n.kind==='homework'?'Homework':'Notice')+' · '+esc(n.class_name||'Whole school')+'</span><span class="muted small">'+esc(fmtDate(n.day))+'</span></div>'+
+    return '<article class="note'+(n.kind==='homework'?' hw':'')+'"><div class="row between"><span class="chip'+(n.kind==='homework'?' part':'')+'">'+(n.kind==='homework'?'Homework':'Notice')+' · '+esc(n.class_name||'Whole school')+'</span>'+(n.on_web?'<span class="chip done">On website</span>':'')+'<span class="muted small">'+esc(fmtDate(n.day))+'</span></div>'+
     '<div class="body">'+esc(n.body)+'</div>'+(n.author?'<p class="muted small">'+esc(n.author)+'</p>':'')+
     '<div class="row"><a class="btn wa sm" target="_blank" rel="noopener" href="'+waLink(noticeMsg(n))+'">Share on WhatsApp</a>'+
     (c&&c.wa_group?'<a class="btn sm" target="_blank" rel="noopener" href="'+esc(c.wa_group)+'">Open group</a>':'')+
-    (String(n.id).indexOf('tmp-')===0?'<span class="muted small">Waiting to be sent</span>':'<button class="btn sm danger" data-act="delNotice" data-n="'+n.id+'">'+(U.confirm==='dn-'+n.id?'Tap to confirm':'Delete')+'</button>')+'</div></article>';
+    (String(n.id).indexOf('tmp-')===0?'<span class="muted small">Waiting to be sent</span>':'<button class="btn sm" data-act="webNotice" data-n="'+n.id+'" data-v="'+(n.on_web?'0':'1')+'">'+(n.on_web?'Remove from website':'Show on website')+'</button><button class="btn sm danger" data-act="delNotice" data-n="'+n.id+'">'+(U.confirm==='dn-'+n.id?'Tap to confirm':'Delete')+'</button>')+'</div></article>';
   }).join('');
   return form+allHw+(list||'<p class="muted">Nothing posted yet.</p>');
 }
@@ -853,13 +855,15 @@ function act(a,d){
     saveFile('Result-'+cc.name.replace(/[^A-Za-z0-9]+/g,'-')+'-'+title.replace(/[^A-Za-z0-9]+/g,'-')+'.csv',csv(out));return;
   /* notices */
   case 'postNotice':
-    var nb=val('nbody'),ncls=$('nsel').value||null,nk=$('nkind').value;
+    var nb=val('nbody'),ncls=$('nsel').value||null,nk=$('nkind').value,nw=!!($('nweb')&&$('nweb').checked);
     if(!nb)return say('Type the message first.');
-    callQ('admin_post_notice',{p_pin:U.pin,p_class:ncls,p_kind:nk,p_body:nb}).then(function(r){
-      if(!r)return;var el=$('nbody');if(el)el.value='';
-      if(r.queued){var nc=ncls?clsById(ncls):null;(U.notices=U.notices||[]).unshift({id:'tmp-'+Date.now(),class_id:ncls,class_name:nc?nc.name:null,kind:nk,body:nb,day:todayStr(),author:null});snapSave('notices');render();say(QMSG);return}
-      after('Posted.',loadNotices)});
+    callQ('admin_post_notice',{p_pin:U.pin,p_class:ncls,p_kind:nk,p_body:nb,p_on_web:nw}).then(function(r){
+      if(!r)return;var el=$('nbody');if(el)el.value='';var ew=$('nweb');if(ew)ew.checked=false;
+      if(r.queued){var nc=ncls?clsById(ncls):null;(U.notices=U.notices||[]).unshift({id:'tmp-'+Date.now(),class_id:ncls,class_name:nc?nc.name:null,kind:nk,body:nb,day:todayStr(),author:null,on_web:nw});snapSave('notices');render();say(QMSG);return}
+      after(nw?'Posted and shown on the website.':'Posted.',loadNotices)});
     return;
+  case 'webNotice':
+    call('admin_set_notice_web',{p_pin:U.pin,p_id:d.n,p_on:d.v==='1'}).then(function(r){if(!r)return;after(d.v==='1'?'Now shown on the website.':'Removed from the website.',loadNotices)});return;
   case 'delNotice':
     if(U.confirm!=='dn-'+d.n){U.confirm='dn-'+d.n;break}
     U.confirm='';call('admin_delete_notice',{p_pin:U.pin,p_id:d.n}).then(function(r){if(!r)return;after('Deleted.',loadNotices)});return;

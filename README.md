@@ -27,6 +27,14 @@ Never put a `secret` or `service_role` key in this repository.
 - The free Supabase database pauses after a week without use. Open the project in Supabase and press "Resume project".
 - It has no automatic backups. Use More > Backup and downloads once a month.
 
+## Notices on the school website
+
+When the admin posts a notice or homework in the app, the box **Show on the school website** puts it on the public site
+(https://the-best-future-school.github.io). Existing notices, including homework written by teachers, have a
+**Show on website** / **Remove from website** button on the admin Notices tab. Only the admin can publish.
+The website reads only those notices (text, date and class name) through `public_notices()`, for the last 45 days.
+Website notices are public, so do not put children's names or private details in them. Database part: `supabase/update-4.sql`.
+
 ## Master password
 
 `supabase/update-3.sql` adds a master password that opens the admin and every class. It cannot be
